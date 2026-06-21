@@ -127,7 +127,10 @@ def get_lora_op_configs(
     add_inputs: bool | None = None,
 ) -> dict[str, int | None]:
     if op_type == "shrink":
-        split_k = 64 if batch < 128 else 8
+        # split_k > 1 makes the kernel use tl.atomic_add, which does not support
+        # bf16. Force split_k=1 so it falls back to tl.store (correct on all
+        # SMs, only marginally slower at batch < 128).
+        split_k = 1
         return {
             "block_m": 32,
             "block_n": 16,

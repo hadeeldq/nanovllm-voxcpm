@@ -174,6 +174,11 @@ def _lora_shrink_small_m_kernel(
 
 
 def _use_small_m_shrink_path(M: int, N: int, num_active_loras: int, num_slices: int) -> bool:
+    # Disabled: _lora_shrink_small_m_kernel uses tl.dot with M=1, which is
+    # rejected by Ada/Ampere tensor cores (SM < 9.0). The regular BLOCK_M=32
+    # kernel handles small M correctly via masking. Re-enable by gating on
+    # torch.cuda.get_device_capability() if a Hopper-aware path is added.
+    return False
     return M < _SMALL_M_THRESHOLD and N > 0 and 0 < num_active_loras <= _SMALL_M_MAX_ACTIVE_LORAS and num_slices > 0
 
 
