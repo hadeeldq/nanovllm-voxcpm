@@ -246,6 +246,11 @@ def main_loop(queue_in: mp.Queue, queue_out: mp.Queue, args, kwargs):
             if states["is_stoped"]:
                 break
 
+            # A cancel command processed in the inner queue-drain above may have
+            # removed the only scheduled sequence. Re-check before step() to avoid
+            # `assert scheduled_seqs` in the scheduler.
+            if srv.is_finished():
+                break
             output = srv.step()
             for seq in output:
                 latest_waveform = seq.custom_payload.generated_waveforms[-1]
