@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import os
 
 import numpy as np
 import torch
@@ -27,7 +28,17 @@ class VoxCPM2SeqPayload:
 
 class VoxCPM2Engine(LLMEngineBase):
     def __init__(self, config: Config[VoxCPM2Config]):
-        self.n_decode_pad_frames = 12
+        # VAE decoder look-back: number of previously-generated latent frames
+        # prepended as context when decoding each new patch_size-sized chunk.
+        # Lower values reduce per-step VAE compute (lower TTFT and per-chunk
+        # latency) at potential cost of boundary continuity. Tune via
+        # NANOVLLM_VOXCPM_DECODE_PAD_FRAMES (default 12 = upstream behavior).
+        try:
+            self.n_decode_pad_frames = max(
+                0, int(os.environ.get("NANOVLLM_VOXCPM_DECODE_PAD_FRAMES", "12"))
+            )
+        except ValueError:
+            self.n_decode_pad_frames = 12
         self.feat_dim = config.model_config.feat_dim
         self.patch_size = config.model_config.patch_size
         self.audio_start_token = 101

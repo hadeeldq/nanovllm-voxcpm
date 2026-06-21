@@ -5,6 +5,7 @@ from nanovllm_voxcpm.models.voxcpm.config import VoxCPMConfig
 from nanovllm_voxcpm.models.voxcpm.lora_loader import load_voxcpm_lora_checkpoint
 from nanovllm_voxcpm.engine.sequence import Sequence
 from dataclasses import dataclass
+import os
 import numpy as np
 from transformers import LlamaTokenizerFast
 from nanovllm_voxcpm.models.voxcpm.utils import mask_multichar_chinese_tokens
@@ -30,7 +31,14 @@ class VoxCPMSeqPayload:
 
 class VoxCPMEngine(LLMEngineBase):
     def __init__(self, config: Config[VoxCPMConfig]):
-        self.n_decode_pad_frames = 4
+        # VAE decoder look-back frames — see VoxCPM2Engine for full description.
+        # Tune via NANOVLLM_VOXCPM_DECODE_PAD_FRAMES (default 4 = upstream).
+        try:
+            self.n_decode_pad_frames = max(
+                0, int(os.environ.get("NANOVLLM_VOXCPM_DECODE_PAD_FRAMES", "4"))
+            )
+        except ValueError:
+            self.n_decode_pad_frames = 4
         self.feat_dim = config.model_config.feat_dim
         self.patch_size = config.model_config.patch_size
         self.audio_start_token = 101
