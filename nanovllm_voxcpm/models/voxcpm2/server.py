@@ -577,6 +577,7 @@ class AsyncVoxCPM2ServerPool:
         cfg_value: float = 2.0,
         ref_audio_latents: bytes | None = None,
         lora_name: str | None = None,
+        seed: int | None = None,
     ):
         if prompt_id is not None:
             if prompt_id not in self._prompt_pool:
@@ -605,6 +606,7 @@ class AsyncVoxCPM2ServerPool:
                 cfg_value,
                 ref_audio_latents,
                 lora_name,
+                seed,
             ):
                 yield data
         finally:
@@ -688,6 +690,7 @@ class SyncVoxCPM2ServerPool:
         cfg_value: float = 2.0,
         ref_audio_latents: bytes | None = None,
         lora_name: str | None = None,
+        seed: int | None = None,
     ):
         assert self.loop is not None
         async_gen = self.server_pool.generate(
@@ -700,6 +703,7 @@ class SyncVoxCPM2ServerPool:
             cfg_value,
             ref_audio_latents,
             lora_name,
+            seed,
         )
         try:
             while True:
