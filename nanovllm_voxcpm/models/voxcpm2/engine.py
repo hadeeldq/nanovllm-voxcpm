@@ -74,6 +74,7 @@ class VoxCPM2Engine(LLMEngineBase):
                     cfg_value=seq.custom_payload.cfg_value,
                     padding_decode=seq.custom_payload.decode_pad,
                     seed=seq.custom_payload.seed,
+                    seed_step=len(seq.custom_payload.generated_waveforms),
                 ),
                 adapter_id=seq.adapter_id,
             )
@@ -90,6 +91,7 @@ class VoxCPM2Engine(LLMEngineBase):
                 temperature=seq.custom_payload.temperature,
                 cfg_value=seq.custom_payload.cfg_value,
                 padding_decode=seq.custom_payload.decode_pad,
+                seed_step=len(seq.custom_payload.generated_waveforms),
                 seed=seq.custom_payload.seed,
             ),
             adapter_id=seq.adapter_id,

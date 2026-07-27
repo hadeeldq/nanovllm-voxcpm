@@ -22,6 +22,17 @@ class VoxCPM2Payload:
     cfg_value: float = 1.0
     padding_decode: np.ndarray | None = None
     seed: int | None = None
+    seed_step: int = 0
+
+
+def _derive_noise_seed(seed: int, step: int) -> int:
+    """Combine a request's own seed with its own decode-step index.
+
+    Deliberately does NOT depend on any other sequence's seed or on how many
+    steps other requests have run — those made the batch-shared RNG hack in
+    ``VoxCPM2Runner.run`` non-reproducible under concurrent load.
+    """
+    return ((int(seed) & 0xFFFFFFFF) * 1_000_003 + (int(step) & 0xFFFFFFFF) * 40_503) & 0x7FFFFFFF
 
 
 class VoxCPM2Runner(BaseModelRunner):
@@ -63,6 +74,7 @@ class VoxCPM2Runner(BaseModelRunner):
             "feat_mask": torch.zeros(batch_size * length, dtype=torch.bool),
             "temperature": torch.zeros(batch_size),
             "cfg_value": torch.zeros(batch_size),
+            "noise": torch.zeros(batch_size, self.feat_dim, self.patch_size),
         }
 
     def make_dummy_outputs(self, batch_size: int) -> dict[str, torch.Tensor]:
@@ -93,6 +105,7 @@ class VoxCPM2Runner(BaseModelRunner):
         temperatures = []
         cfg_values = []
         seeds = []
+        seed_steps = []
         for seq in seqs:
             payload = seq.custom_payload
             assert payload.text_tokens.shape[0] == payload.feats.shape[0]
@@ -103,6 +116,7 @@ class VoxCPM2Runner(BaseModelRunner):
             temperatures.append(payload.temperature)
             cfg_values.append(payload.cfg_value)
             seeds.append(payload.seed)
+            seed_steps.append(payload.seed_step)
 
         inputs["text_tokens"] = torch.from_numpy(np.concatenate(text_tokens, axis=0)).cuda(non_blocking=True)
         inputs["feat"] = torch.from_numpy(np.concatenate(feats, axis=0)).cuda(non_blocking=True).to(self.dtype)
@@ -114,16 +128,29 @@ class VoxCPM2Runner(BaseModelRunner):
             torch.tensor(cfg_values, dtype=torch.float32, pin_memory=True).cuda(non_blocking=True).to(self.dtype)
         )
 
-        valid_seeds = [seed for seed in seeds if seed is not None]
-        if valid_seeds and len(valid_seeds) == len(seeds):
-            batch_seed = int(sum(int(seed & 0xFFFFFFFF) for seed in valid_seeds) & 0x7FFFFFFF)
-            if not hasattr(self, "_seed_counter"):
-                self._seed_counter = 0
-            batch_seed = (batch_seed + self._seed_counter) & 0x7FFFFFFF
-            self._seed_counter = (self._seed_counter + 1) & 0x7FFFFFFF
-            torch.manual_seed(batch_seed)
-            torch.cuda.manual_seed_all(batch_seed)
-            np.random.seed(batch_seed)
+        # CFM initial noise (model.py UnifiedCFM.forward) is drawn here, per row,
+        # instead of inside the model. Each row's noise depends only on that
+        # request's own seed + its own step index, via a dedicated generator —
+        # never on the global RNG state or on which other requests happen to be
+        # batched alongside it this step. That keeps a seeded request's audio
+        # reproducible regardless of concurrent load.
+        bsz = len(seqs)
+        noise = torch.empty(bsz, self.feat_dim, self.patch_size, dtype=self.dtype, device="cuda")
+        for i, (seed, step) in enumerate(zip(seeds, seed_steps)):
+            if seed is None:
+                noise[i] = torch.randn(self.feat_dim, self.patch_size, dtype=self.dtype, device="cuda")
+                continue
+            if not hasattr(self, "_noise_generator"):
+                self._noise_generator = torch.Generator(device="cuda")
+            self._noise_generator.manual_seed(_derive_noise_seed(seed, step))
+            noise[i] = torch.randn(
+                self.feat_dim,
+                self.patch_size,
+                dtype=self.dtype,
+                device="cuda",
+                generator=self._noise_generator,
+            )
+        inputs["noise"] = noise
 
         outputs = self.run_model(inputs, is_prefill)
         latents = outputs["latents"]
